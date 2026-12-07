@@ -29,6 +29,7 @@ class PluginManager:
             cls._instance._metas = {}          # plugin_id -> meta dict
             cls._instance._db = None           # Database 单例引用
             cls._instance._dm = None           # DependencyManager 单例引用
+            cls._instance._load_errors = {}    # plugin_id -> 最近一次加载失败原因
         return cls._instance
 
     @property
@@ -156,11 +157,21 @@ class PluginManager:
 
             plugin_info["loaded"] = True
             self._instances[plugin_id] = instance
+            self._load_errors.pop(plugin_id, None)
             return instance
 
         except Exception as e:
-            print(f"[PluginManager] 加载插件 {plugin_id} 失败: {e}")
+            import traceback
+            detail = f"{e}"
+            tb = traceback.format_exc()
+            print(f"[PluginManager] 加载插件 {plugin_id} 失败: {detail}\n{tb}")
+            # 记录失败原因,供 UI 展示(此前只打控制台,打包版用户完全看不到原因)
+            self._load_errors[plugin_id] = detail
             return None
+
+    def get_last_load_error(self, plugin_id: str) -> Optional[str]:
+        """获取插件最近一次加载失败的原因(无失败记录返回 None)"""
+        return self._load_errors.get(plugin_id)
 
     def unload_plugin(self, plugin_id: str):
         """卸载插件"""

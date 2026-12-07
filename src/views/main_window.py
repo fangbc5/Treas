@@ -474,7 +474,18 @@ class MainWindow(FluentWindow):
     def _open_plugin(self, plugin_id: str):
         plugin = self.pm.get_plugin(plugin_id)
         if plugin is None:
-            InfoBar.error("错误", f"无法加载插件: {plugin_id}", parent=self, duration=3000)
+            # 展示真实失败原因(此前只写控制台,打包版用户只看到插件 ID 无从排查)
+            reason = self.pm.get_last_load_error(plugin_id) or "未知原因"
+            msg = MessageBox(
+                "无法加载插件",
+                f"插件 {plugin_id} 加载失败:\n\n{reason}\n\n"
+                "常见原因:缺少第三方依赖(在卡片上点「安装依赖」)、"
+                "插件代码与本版本不兼容。",
+                self,
+            )
+            msg.yesButton.setText("关闭")
+            msg.cancelButton.hide()
+            msg.exec()
             return
         from src.views.plugin_window import PluginWindow
         win = PluginWindow(plugin, self)
