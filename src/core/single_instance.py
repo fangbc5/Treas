@@ -1,8 +1,8 @@
 """单实例锁 - 防止多开共享 SQLite 导致写冲突
 
-实现:数据目录下的锁文件(O_CREAT|O_EXCL 原子创建)+ PID 记录。
+实现:数据目录下持久锁文件 + OS 文件锁(flock / msvcrt) + PID 记录。
 第二实例启动时检测到活动锁 → 提示并退出;持有者已死(崩溃残留)→
-自动清锁接管。
+由操作系统自动释放锁，下一实例可接管。
 
 纯标准库实现(不依赖 QtNetwork,PyInstaller 无需额外 hiddenimports)。
 """
@@ -19,31 +19,11 @@ _lock_fd = None
 _lock_path = None
 
 
-def _pid_alive(pid: int) -> bool:
-    """进程是否存活(跨平台;无法判定时保守视为存活)"""
-    try:
-        if pid <= 0:
-            return False
-        if sys.platform == "win32":
-            import ctypes
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            handle = ctypes.windll.kernel32.OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-            if handle:
-                ctypes.windll.kernel32.CloseHandle(handle)
-                return True
-            return False
-        os.kill(pid, 0)          # 信号 0 = 仅探测
-        return True
-    except PermissionError:
-        return True              # 进程存在但属他人
-    except OSError:
-        return False
-
-
 def _read_lock_pid(path: str):
     try:
         with open(path, "r", encoding="ascii") as f:
+            if sys.platform == "win32":
+                f.seek(1)  # msvcrt 锁住首字节，PID 放在未锁定区域以便其他进程读取。
             return int(f.read().strip())
     except (OSError, ValueError):
         return None
@@ -56,21 +36,31 @@ def _attempt_file_lock(path: str) -> tuple:
         (fd, None): 获取成功,fd 为锁文件句柄
         (None, pid): 已被占用,pid 为持有者(未知为 None)
     """
-    while True:
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode("ascii"))
-            return fd, None
-        except FileExistsError:
-            pid = _read_lock_pid(path)
-            if pid is None or not _pid_alive(pid):
-                # 持有者已死或锁文件损坏:清锁重试
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-                continue
-            return None, pid
+    import errno
+
+    # 不删除锁文件：删除会允许其他进程锁住另一个 inode，破坏互斥。
+    # 锁的所有权由 OS 管理，崩溃或关闭句柄时自动释放，PID 只用于提示。
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(fd)
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            return None, _read_lock_pid(path)
+        raise
+    try:
+        os.ftruncate(fd, 0)
+        prefix = b" " if sys.platform == "win32" else b""
+        os.write(fd, prefix + str(os.getpid()).encode("ascii"))
+        return fd, None
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def try_acquire_lock() -> tuple:
@@ -108,12 +98,5 @@ def release_lock():
         os.close(_lock_fd)
     except OSError:
         pass
-    if _lock_path:
-        try:
-            # 只删除自己持有的锁(期间被清后他人重建的情况)
-            if _read_lock_pid(_lock_path) == os.getpid():
-                os.remove(_lock_path)
-        except OSError:
-            pass
     _lock_fd = None
     _lock_path = None

@@ -44,7 +44,7 @@ class TestPluginIdValidation:
         with pytest.raises(ValueError):
             get_plugin_db_path("ok", shared_group="../evil")
 
-    def test_scan_skips_invalid_id(self, tmp_path):
+    def test_scan_skips_invalid_id(self, tmp_path, monkeypatch):
         """目录扫描遇到非法 id 的 plugin.json:跳过且不注册"""
         from src.core.plugin_manager import PluginManager
         bad_dir = tmp_path / ".." / "evil"      # 名字本身就非法的展示
@@ -59,7 +59,7 @@ class TestPluginIdValidation:
         pm._dm = None
         pm._load_errors = {}
         # 不连真实 DB 的最小扫描(mock ensure_registered)
-        pm.ensure_registered = lambda *a, **k: None
+        monkeypatch.setattr(pm, "ensure_registered", lambda *a, **k: None)
         pm._scan_plugin_dir(str(tmp_path))
         assert "../evil" not in pm._plugins
         assert not bad_dir.exists()
@@ -118,12 +118,15 @@ class TestCrashLogging:
 class TestDependencyRefresh:
     def test_refresh_is_public_and_populates(self):
         from src.core.dependency_manager import DependencyManager
+        from src.core.paths import get_plugins_site_packages_dir
+        from pathlib import Path
+        (Path(get_plugins_site_packages_dir()) / "openpyxl-3.1.5.dist-info").mkdir()
         dm = DependencyManager()
         assert hasattr(dm, "refresh_installed_packages")
         dm.refresh_installed_packages()
         row = dm.db.query_one(
             "SELECT version FROM installed_packages WHERE package_name='openpyxl'")
-        assert row is not None, "openpyxl 应在缓存中(当前环境已安装)"
+        assert row is not None, "测试依赖应被扫描到缓存中"
 
 
 # ── 0.4 execute 安全返回 ──────────────────────────────────
@@ -164,9 +167,16 @@ class TestReconcile:
             "SELECT id FROM plugin_dependencies WHERE plugin_id='ghost_p0_test'")
 
     def test_real_plugin_records_survive(self):
+        from pathlib import Path
+        from src.core.paths import get_plugins_dir
         from src.core.plugin_manager import PluginManager
+        folder = Path(get_plugins_dir()) / "test_registered"
+        folder.mkdir()
+        (folder / "plugin.json").write_text(json.dumps({"id": "test_registered"}))
         pm = PluginManager()
-        assert db_has(pm, "excel_data_processor_v2")
+        pm.discover_plugins()
+        pm.discover_plugins()
+        assert db_has(pm, "test_registered")
 
 
 def db_has(pm, pid):

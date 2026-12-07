@@ -109,32 +109,42 @@ class PluginBase(QWidget):
         if not self._db_config:
             return
 
+        version = int(self._db_config.get("version", 1))
         conn = self.get_db()
         try:
-            # 创建元信息表（跟踪数据库版本）
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS _plugin_db_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT
                 )
             """)
+            row = conn.execute(
+                "SELECT value FROM _plugin_db_meta WHERE key = 'db_version'"
+            ).fetchone()
+            old_version = int(row[0]) if row else None
+            if old_version is not None and version < old_version:
+                raise RuntimeError(f"数据库版本不能降级: {old_version} → {version}")
+            if old_version == version:
+                return
 
-            # 执行 init_sql 文件
-            init_sql = self._db_config.get("init_sql")
-            if init_sql:
-                import os
-
-                # 从插件目录查找 SQL 文件
-                plugin_dir = self._get_plugin_dir()
-                sql_path = os.path.join(plugin_dir, init_sql)
-                if os.path.exists(sql_path):
+            # 初始化脚本只在首次建库时执行，避免重新打开时覆盖用户数据。
+            if old_version is None:
+                init_sql = self._db_config.get("init_sql")
+                if init_sql:
+                    import os
+                    sql_path = os.path.join(self._get_plugin_dir(), init_sql)
                     with open(sql_path, "r", encoding="utf-8") as f:
-                        sql_content = f.read()
-                    if sql_content.strip():
-                        conn.executescript(sql_content)
+                        conn.executescript(f.read())
+            conn.commit()
+        finally:
+            conn.close()
 
-            # 记录/更新数据库版本
-            version = self._db_config.get("version", 1)
+        # 回调可以通过 get_db() 自行开启连接，因此不能持有写事务。
+        # 只有回调成功后才更新版本；失败时保留旧版本以便重试。
+        if old_version is not None:
+            self.on_db_upgrade(old_version, version)
+        conn = self.get_db()
+        try:
             conn.execute(
                 "INSERT OR REPLACE INTO _plugin_db_meta (key, value) VALUES (?, ?)",
                 ("db_version", str(version)),

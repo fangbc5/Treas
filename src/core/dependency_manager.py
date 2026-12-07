@@ -4,6 +4,9 @@ import re
 import sys
 import subprocess
 import importlib
+from importlib import metadata
+from packaging.requirements import Requirement
+from src.core.dependency_constraints import specs_compatible
 from typing import List, Tuple, Optional
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version, InvalidVersion
@@ -219,28 +222,7 @@ class DependencyManager:
         return conflicts
 
     def _specs_compatible(self, spec_sets: list) -> bool:
-        """检查多个 SpecifierSet 是否兼容（存在交集）
-
-        策略：用一组常见版本号测试是否有版本能满足所有约束
-        """
-        try:
-            # 获取 pip 可用的版本列表太慢，用简化策略：
-            # 如果所有约束都不互斥（如 >=2.31 和 <2.30），则认为兼容
-            # 用 packaging 的 & 操作符检查
-            combined = spec_sets[0]
-            for ss in spec_sets[1:]:
-                intersection = combined & ss
-                # 如果交集为空 SpecifierSet，检查是否有意义
-                if str(intersection).strip() == "":
-                    # 两个 specifier 完全不兼容
-                    # 但需要排除空 spec（"" 表示任意版本）
-                    if str(combined).strip() != "" and str(ss).strip() != "":
-                        return False
-                combined = intersection
-            return True
-        except Exception:
-            # 解析失败时保守认为兼容
-            return True
+        return specs_compatible(spec_sets)
 
     # ========== 安装依赖 ==========
 
@@ -393,33 +375,35 @@ class DependencyManager:
     # ========== 已安装包管理 ==========
 
     def _is_package_installed(self, package_name: str, version_spec: str = "") -> bool:
-        """检查包是否已安装（先查 DB 缓存，再查实际）"""
-        # 1. 查 DB 缓存
-        normalized = self._normalize_name(package_name)
+        """按实际发行包版本检查；无法确定版本时不忽略约束。"""
+        try:
+            requirement = Requirement(package_name + version_spec)
+            normalized = self._normalize_name(requirement.name)
+            spec = requirement.specifier
+        except Exception:
+            return False
         row = self.db.query_one(
             "SELECT version FROM installed_packages WHERE package_name = ?",
             (normalized,),
         )
-
-        if row and row["version"]:
-            # 有版本记录，检查是否满足版本约束
-            if version_spec:
+        installed_version = row["version"] if row else None
+        if not installed_version:
+            try:
+                installed_version = metadata.version(requirement.name)
+            except metadata.PackageNotFoundError:
+                module_name = _PACKAGE_MODULE_MAP.get(normalized, requirement.name)
                 try:
-                    installed_ver = Version(row["version"])
-                    spec = SpecifierSet(version_spec)
-                    return installed_ver in spec
-                except (InvalidVersion, Exception):
-                    return True  # 版本解析失败，保守认为已安装
-            return True
-
-        # 2. DB 无记录，尝试 import 检查（可能是内置库或之前手动安装的）
-        #    注意包名 ≠ 模块名(beautifulsoup4→bs4 等),需先映射
-        module = _PACKAGE_MODULE_MAP.get(normalized, package_name)
+                    module = importlib.import_module(module_name)
+                except ImportError:
+                    return False
+                if not spec:
+                    return True
+                installed_version = getattr(module, "__version__", None)
+        if not installed_version:
+            return not bool(spec)
         try:
-            importlib.import_module(module)
-            return True
-        except ImportError:
-            # 也检查 .site-packages 目录
+            return Version(str(installed_version)) in spec
+        except InvalidVersion:
             return False
 
     def refresh_installed_packages(self):

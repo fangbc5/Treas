@@ -188,6 +188,7 @@ class MainWindow(FluentWindow):
         self._category_pages = {}  # category_name -> ToolGridPage
         self._all_page = None
         self._state_tooltip = None  # 安装依赖状态提示
+        self._install_thread = None
 
         self._init_window()
         self._init_navigation()
@@ -487,9 +488,7 @@ class MainWindow(FluentWindow):
             msg.cancelButton.hide()
             msg.exec()
             return
-        from src.views.plugin_window import PluginWindow
-        win = PluginWindow(plugin, self)
-        win.show()
+        self.pm.open_plugin_window(plugin_id, self)
 
     def _change_plugin_category(self, plugin_id: str):
         """修改插件分类"""
@@ -668,6 +667,10 @@ class MainWindow(FluentWindow):
         group = QButtonGroup(dialog)
         radio_keep = QRadioButton(f"保留数据并删除插件（数据文件：{size_str}）")
         radio_delete = QRadioButton("彻底删除（同时清除所有数据）")
+        shared_with = db_info.get("shared_with", [])
+        if shared_with:
+            radio_delete.setEnabled(False)
+            radio_delete.setText("共享数据仍被其他工具使用，必须保留：" + ", ".join(shared_with))
         radio_keep.setChecked(True)
         group.addButton(radio_keep)
         group.addButton(radio_delete)
@@ -735,6 +738,10 @@ class MainWindow(FluentWindow):
         from src.core.dependency_manager import DependencyManager
         from PyQt5.QtCore import QThread
 
+        if self._install_thread is not None:
+            InfoBar.info("正在安装依赖", "请等待当前安装完成后再试。", parent=self, duration=2000)
+            return
+
         dm = DependencyManager()
         missing = dm.get_missing_dependencies(plugin_id)
 
@@ -787,18 +794,23 @@ class MainWindow(FluentWindow):
             message = ""
 
             def __init__(self, pkgs, dep_mgr):
-                super().__init__()
+                super().__init__(self_window)
                 self.pkgs = pkgs
                 self.dep_mgr = dep_mgr
 
             def run(self):
-                self.success, self.message = self.dep_mgr.install_dependencies(self.pkgs)
+                try:
+                    self.success, self.message = self.dep_mgr.install_dependencies(self.pkgs)
+                except Exception as exc:
+                    self.success, self.message = False, str(exc)
 
-        self._install_thread = InstallThread(packages, dm)
-        self._install_thread.finished.connect(
-            lambda: self._on_deps_installed(plugin_id, self._install_thread)
+        self_window = self
+        thread = InstallThread(packages, dm)
+        self._install_thread = thread
+        thread.finished.connect(
+            lambda: self._on_deps_installed(plugin_id, thread)
         )
-        self._install_thread.start()
+        thread.start()
 
     def _on_deps_installed(self, plugin_id: str, thread):
         """依赖安装完成回调"""
@@ -812,8 +824,18 @@ class MainWindow(FluentWindow):
                 self._state_tooltip.setState(False)
                 self._state_tooltip = None
 
+        if self._install_thread is thread:
+            self._install_thread = None
+        thread.deleteLater()
         if thread.success:
             self.refresh_all()
+
+    def closeEvent(self, event):
+        if self._install_thread is not None:
+            InfoBar.info("正在安装依赖", "请等待安装完成后再关闭。", parent=self, duration=2000)
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def resizeEvent(self, e):
         """重写：macOS 上标题栏横跨全宽"""

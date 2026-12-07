@@ -63,11 +63,28 @@ class ShareManager:
             meta = self._validate_manifest(tmp_dir)
             plugin_id = meta["id"]
 
-            # 复制到 plugins 目录
+            # 先完整复制到同一文件系统，再替换；复制失败不会破坏旧版本。
             dest_dir = os.path.join(self.plugins_dir, plugin_id)
-            if os.path.exists(dest_dir):
-                shutil.rmtree(dest_dir)
-            shutil.copytree(tmp_dir, dest_dir)
+            with tempfile.TemporaryDirectory(prefix=".import-", dir=self.plugins_dir) as stage:
+                staged_dir = os.path.join(stage, "new")
+                backup_dir = os.path.join(stage, "old")
+                shutil.copytree(tmp_dir, staged_dir)
+                for cache_root, dirs, _ in os.walk(staged_dir):
+                    if "__pycache__" in dirs:
+                        shutil.rmtree(os.path.join(cache_root, "__pycache__"))
+                        dirs.remove("__pycache__")
+                replacing = os.path.exists(dest_dir)
+                if replacing:
+                    self.pm.unload_plugin(plugin_id)
+                    os.replace(dest_dir, backup_dir)
+                try:
+                    os.replace(staged_dir, dest_dir)
+                except OSError:
+                    if replacing:
+                        os.replace(backup_dir, dest_dir)
+                    raise
+                if replacing:
+                    self.pm.forget_plugin(plugin_id)
 
         # 清除可能残留的隐藏标记（防御性处理）
         self.pm.db.execute(

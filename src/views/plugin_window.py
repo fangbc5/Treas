@@ -62,8 +62,13 @@ class PluginWindow(QMainWindow):
             scroll.setWidget(widget)
             layout.addWidget(scroll)
 
+    def showEvent(self, event):
+        if not self.plugin.is_active:
+            self.plugin.on_activate()
+        super().showEvent(event)
+
     def closeEvent(self, event):
-        """窗口关闭时停用插件"""
-        self.plugin.on_deactivate()
-        self.plugin.setParent(None)
+        """保留组件归属，供同一窗口再次打开；卸载时由管理器销毁。"""
+        if self.plugin.is_active:
+            self.plugin.on_deactivate()
         super().closeEvent(event)

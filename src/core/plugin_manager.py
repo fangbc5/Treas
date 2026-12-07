@@ -26,6 +26,7 @@ class PluginManager:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._plugins = {}       # plugin_id -> plugin info dict
+            cls._instance._windows = {}        # plugin_id -> PluginWindow
             cls._instance._instances = {}      # plugin_id -> plugin_instance
             cls._instance._metas = {}          # plugin_id -> meta dict
             cls._instance._db = None           # Database 单例引用
@@ -120,8 +121,7 @@ class PluginManager:
                 self.ensure_registered(plugin_id)
                 # 保存依赖声明到数据库（来自 plugin.json 的 dependencies 字段）
                 dependencies = meta.get("dependencies", [])
-                if dependencies:
-                    self.dm.save_dependencies(plugin_id, dependencies)
+                self.dm.save_dependencies(plugin_id, dependencies)
             except Exception as e:
                 print(f"[PluginManager] 加载插件清单失败 {item}: {e}")
 
@@ -175,8 +175,9 @@ class PluginManager:
                 # 首次加载时初始化数据库
                 try:
                     instance.init_database()
-                except Exception as e:
-                    print(f"[PluginManager] 初始化插件 {plugin_id} 数据库失败: {e}")
+                except Exception:
+                    instance.deleteLater()
+                    raise
 
             plugin_info["loaded"] = True
             self._instances[plugin_id] = instance
@@ -198,14 +199,51 @@ class PluginManager:
 
     def unload_plugin(self, plugin_id: str):
         """卸载插件"""
+        window = self._windows.pop(plugin_id, None)
+        if window is not None:
+            window.close()
         if plugin_id in self._instances:
-            instance = self._instances[plugin_id]
-            instance.on_deactivate()
+            instance = self._instances.pop(plugin_id)
+            if window is None:
+                instance.on_deactivate()
+            instance.setParent(None)
             instance.deleteLater()
-            del self._instances[plugin_id]
+        if window is not None:
+            window.deleteLater()
 
         if plugin_id in self._plugins:
             self._plugins[plugin_id]["loaded"] = False
+
+    def forget_plugin(self, plugin_id: str):
+        """更新前丢弃实例、清单和插件模块，保留用户分类及数据。"""
+        info = self._plugins.get(plugin_id)
+        self.unload_plugin(plugin_id)
+        self._plugins.pop(plugin_id, None)
+        self._metas.pop(plugin_id, None)
+        self._load_errors.pop(plugin_id, None)
+        if info:
+            root = os.path.realpath(info["dir"]) + os.sep
+            for name, module in list(sys.modules.items()):
+                filename = getattr(module, "__file__", None)
+                if filename and os.path.realpath(filename).startswith(root):
+                    sys.modules.pop(name, None)
+        importlib.invalidate_caches()
+
+    def open_plugin_window(self, plugin_id: str, parent=None):
+        """同一插件只拥有一个窗口；再次打开时恢复并激活。"""
+        from src.views.plugin_window import PluginWindow
+
+        window = self._windows.get(plugin_id)
+        if window is None:
+            plugin = self.get_plugin(plugin_id)
+            if plugin is None:
+                return None
+            window = PluginWindow(plugin, parent)
+            self._windows[plugin_id] = window
+        window.showNormal() if window.isMinimized() else window.show()
+        window.raise_()
+        window.activateWindow()
+        return window
 
     def get_plugin(self, plugin_id: str) -> Optional[PluginBase]:
         """获取插件实例（如未加载则先加载）"""
@@ -337,6 +375,12 @@ class PluginManager:
         if plugin_id not in self._plugins:
             return False
 
+        # 共享数据库仍被其他插件使用时，不能随当前插件一起删除。
+        if not keep_data and not self.is_builtin(plugin_id):
+            shared_with = self.get_plugin_db_info(plugin_id).get("shared_with", [])
+            if shared_with:
+                raise ValueError("数据库仍被其他插件使用，请保留数据：" + ", ".join(shared_with))
+
         # 先卸载实例
         self.unload_plugin(plugin_id)
 
@@ -433,6 +477,12 @@ class PluginManager:
             "db_path": db_path,
             "db_exists": exists,
             "db_size": size,
+            "shared_with": [
+                pid for pid, info in self._plugins.items()
+                if pid != plugin_id and info["meta"].get("database")
+                and get_plugin_db_path(
+                    pid, info["meta"]["database"].get("shared_group")) == db_path
+            ],
         }
 
     def reset_builtin_plugins(self) -> int:
