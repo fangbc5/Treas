@@ -535,6 +535,13 @@ class MainWindow(FluentWindow):
             if ok and item != items[0]:
                 self.pm.set_plugin_category(plugin_id, item)
 
+            # 依赖缺失检查:导入后立即提示安装
+            # (此前导入流程不含依赖检查,缺依赖的插件要等用户在卡片上
+            #  看到「缺少依赖」才能安装;旧发行版甚至无此 UI,直接加载失败)
+            from src.core.dependency_manager import DependencyManager
+            if DependencyManager().get_missing_dependencies(plugin_id):
+                self._install_plugin_dependencies(plugin_id)
+
             self.refresh_all()
             InfoBar.success(
                 "导入成功",

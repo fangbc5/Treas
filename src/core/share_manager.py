@@ -30,7 +30,11 @@ class ShareManager:
 
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for root, dirs, files in os.walk(plugin_dir):
+                # 跳过字节码缓存与系统杂项,保持分享包干净
+                dirs[:] = [d for d in dirs if d != "__pycache__"]
                 for file in files:
+                    if file.endswith((".pyc", ".pyo", ".DS_Store")):
+                        continue
                     file_path = os.path.join(root, file)
                     arcname = os.path.relpath(file_path, plugin_dir)
                     zf.write(file_path, arcname)

@@ -170,6 +170,12 @@ DataSource(ABC)          columns() / rows() / ensure_loaded() / find_column(ref)
 原因:`PluginManager` 给入口文件唯一模块名,但插件内部 `import models` 走 `sys.path`,
 v1/v2 同会话加载时 `models` 会冲突导致 v2 静默引用 v1 代码。此约定应成为多版本并存插件的规范。
 
+依赖策略:第三方包(openpyxl)由**平台统一安装**,插件不内嵌。
+`plugin.json` 的 `dependencies` 声明 + 平台侧 `main_window._import_plugin`
+导入后检查缺失依赖并弹安装确认(走 `_install_plugin_dependencies`,pip 安装到
+`plugins/.site-packages` 共享目录)。曾评估过插件内嵌 vendor 的自包含方案,因体积与
+维护成本放弃 —— 旧发行版如无依赖安装机制,需升级发行版或手动 pip 安装。
+
 ## 9. 测试策略(`tests/`)
 
 纯逻辑模块(引擎/模型/执行/配置)全覆盖 pytest;UI 做 offscreen 冒烟:
