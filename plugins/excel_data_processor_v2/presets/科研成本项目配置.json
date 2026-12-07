@@ -1,0 +1,415 @@
+{
+  "version": 2,
+  "name": "科研成本项目配置",
+  "created_at": "2026-12-07 13:50:55",
+  "updated_at": "2026-12-07 13:50:55",
+  "template": {
+    "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/OK-科研成本项目-5月.xlsx",
+    "headers": [
+      "项目类型",
+      "行次",
+      "省公司标识代码",
+      "数据来源",
+      "公司代码",
+      "项目编码",
+      "项目名称",
+      "项目分类",
+      "项目是否关闭",
+      "资金属性",
+      "利润中心",
+      "利润中心描述",
+      "研究方向",
+      "学科领域",
+      "开始时间",
+      "结束时间",
+      "是否委托系统内其他二级单位",
+      "委托单位编码",
+      "委托单位名称",
+      "是否受托系统内其他二级单位",
+      "受托单位编码",
+      "受托单位名称",
+      "年度预算含税",
+      "年度预算不含税",
+      "项目成本含税-当年",
+      "项目成本含税-当年-系统内其他二级单位",
+      "项目成本含税-当年-系统外",
+      "项目成本不含税-当年",
+      "项目成本不含税-当年-系统内其他二级单位",
+      "项目成本不含税-当年-系统外",
+      "成本性支出-其中：人工成本本年累计数",
+      "成本性支出-其中：原材料支出本年累计数",
+      "资本性支出-其中：形成的土地与建筑物资产原值本年累计数",
+      "资本性支出-其中：形成的仪器与设备资产原值本年累计数",
+      "资金支付-当年",
+      "项目资金支付-当年-系统内其他二级单位",
+      "项目资金支付-当年-系统外",
+      "本单位资本性支出含税-当年",
+      "本单位成本性支出含税-当年",
+      "资本性支出含税-当年",
+      "成本性支出含税-当年",
+      "研发成本中包含的折旧摊销金额",
+      "资本性支出-委托系统内",
+      "成本性支出-委托系统内"
+    ],
+    "fingerprint": "482ad9a1767fc95df45640b2e9f45212245ded6b"
+  },
+  "seed": {
+    "field": "项目编码",
+    "formula": "\"1.多维凭证明细-费用化+资本化\"!项目库 | SPLIT(\" \", 0)",
+    "dedup": true
+  },
+  "fields": [
+    {
+      "name": "项目类型",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\"), \"开发研究项目\", \"\")",
+      "enabled": true
+    },
+    {
+      "name": "行次",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "SEQ(\"1-1\")",
+      "enabled": true
+    },
+    {
+      "name": "省公司标识代码",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": false
+    },
+    {
+      "name": "数据来源",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\"), \"管控录入数据\", \"\")",
+      "enabled": true
+    },
+    {
+      "name": "公司代码",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": false
+    },
+    {
+      "name": "项目编码",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目名称",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\")",
+      "enabled": true
+    },
+    {
+      "name": "项目分类",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\"), \"科研成本项目\", \"\")",
+      "enabled": true
+    },
+    {
+      "name": "项目是否关闭",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": false
+    },
+    {
+      "name": "资金属性",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(SEARCH(\"费用化\", LOOKUPI({项目编码}, \"1.多维凭证明细-费用化+资本化\"!项目库, \"1.多维凭证明细-费用化+资本化\"!科目名称)), \"费用性\", IF(SEARCH(\"资本化\", LOOKUPI({项目编码}, \"1.多维凭证明细-费用化+资本化\"!项目库, \"1.多维凭证明细-费用化+资本化\"!科目名称)), \"资本性\", \"\"))",
+      "enabled": true
+    },
+    {
+      "name": "利润中心",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\"), \"CW016014\", \"\")",
+      "enabled": true
+    },
+    {
+      "name": "利润中心描述",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 2), \"\"), \"工研院本部\", \"\")",
+      "enabled": true
+    },
+    {
+      "name": "研究方向",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": false
+    },
+    {
+      "name": "学科领域",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": false
+    },
+    {
+      "name": "开始时间",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 29), \"\")",
+      "enabled": true
+    },
+    {
+      "name": "结束时间",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 30), \"\")",
+      "enabled": true
+    },
+    {
+      "name": "是否委托系统内其他二级单位",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(LOOKUPI(SPLIT(LOOKUPI({项目编码}, \"5.委托单位-多维凭证明细-应收账款\"!项目库, \"5.委托单位-多维凭证明细-应收账款\"!往来单位), \" \", 1), \"3.关联方清单\"!单位名称, \"3.关联方清单\"!单位名称), \"是\", \"否\")",
+      "enabled": true
+    },
+    {
+      "name": "委托单位编码",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "LOOKUPI(SPLIT(LOOKUPI({项目编码}, \"5.委托单位-多维凭证明细-应收账款\"!项目库, \"5.委托单位-多维凭证明细-应收账款\"!往来单位), \" \", 1), \"4.委托单位编码--单位全量\"!组织名称, \"4.委托单位编码--单位全量\"!组织编码)",
+      "enabled": true
+    },
+    {
+      "name": "委托单位名称",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "SPLIT(LOOKUPI({项目编码}, \"5.委托单位-多维凭证明细-应收账款\"!项目库, \"5.委托单位-多维凭证明细-应收账款\"!往来单位), \" \", 1)",
+      "enabled": true
+    },
+    {
+      "name": "是否受托系统内其他二级单位",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IF(LOOKUPI(SPLIT(LOOKUPI({项目编码}, \"6.受托单位-多维凭证明细-运维提供\"!项目库, \"6.受托单位-多维凭证明细-运维提供\"!往来单位), \" \", 1), \"3.关联方清单\"!单位名称, \"3.关联方清单\"!单位名称), \"是\", \"否\")",
+      "enabled": true
+    },
+    {
+      "name": "受托单位编码",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "LOOKUPI(SPLIT(LOOKUPI({项目编码}, \"6.受托单位-多维凭证明细-运维提供\"!项目库, \"6.受托单位-多维凭证明细-运维提供\"!往来单位), \" \", 1), \"4.委托单位编码--单位全量\"!组织名称, \"4.委托单位编码--单位全量\"!组织编码)",
+      "enabled": true
+    },
+    {
+      "name": "受托单位名称",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "SPLIT(LOOKUPI({项目编码}, \"6.受托单位-多维凭证明细-运维提供\"!项目库, \"6.受托单位-多维凭证明细-运维提供\"!往来单位), \" \", 1)",
+      "enabled": true
+    },
+    {
+      "name": "年度预算含税",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "IFERROR(VLOOKUP({项目编码}, \"2.项目查询\"!A, 28), \"\")",
+      "enabled": true
+    },
+    {
+      "name": "年度预算不含税",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本含税-当年-系统内其他二级单位",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本含税-当年-系统外",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本不含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本不含税-当年-系统内其他二级单位",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目成本不含税-当年-系统外",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "成本性支出-其中：人工成本本年累计数",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "成本性支出-其中：原材料支出本年累计数",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "资本性支出-其中：形成的土地与建筑物资产原值本年累计数",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "资本性支出-其中：形成的仪器与设备资产原值本年累计数",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "资金支付-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目资金支付-当年-系统内其他二级单位",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "项目资金支付-当年-系统外",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "本单位资本性支出含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "本单位成本性支出含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "资本性支出含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "成本性支出含税-当年",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "研发成本中包含的折旧摊销金额",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "资本性支出-委托系统内",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    },
+    {
+      "name": "成本性支出-委托系统内",
+      "value_type": "text",
+      "precision": 2,
+      "formula": "",
+      "enabled": true
+    }
+  ],
+  "data_sources": [
+    {
+      "name": "1.多维凭证明细-费用化+资本化",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/1.多维凭证明细-费用化+资本化.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    },
+    {
+      "name": "2.项目查询",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/2.项目查询.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    },
+    {
+      "name": "3.关联方清单",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/3.关联方清单.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    },
+    {
+      "name": "4.委托单位编码--单位全量",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/4.委托单位编码--单位全量.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    },
+    {
+      "name": "5.委托单位-多维凭证明细-应收账款",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/5.委托单位-多维凭证明细-应收账款.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    },
+    {
+      "name": "6.受托单位-多维凭证明细-运维提供",
+      "path": "/Volumes/fangbc/PythonProjects/Treas/plugins/excel_data_processor/test_data/6.受托单位-多维凭证明细-运维提供.xlsx",
+      "sheet": "",
+      "header_row": 1,
+      "pivot": null
+    }
+  ]
+}

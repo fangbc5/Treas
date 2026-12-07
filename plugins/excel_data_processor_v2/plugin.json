@@ -1,0 +1,13 @@
+{
+    "id": "excel_data_processor_v2",
+    "name": "Excel 数据处理 v2",
+    "version": "2.0.0",
+    "description": "标准化版:统一DSL(管道语法)、严格错误模型、哈希索引加速、自包含配置(含数据源)",
+    "icon": "TABLE",
+    "category": "数据处理",
+    "entry": "widget.py",
+    "entry_class": "ExcelDataProcessorV2Widget",
+    "window_size": [1000, 760],
+    "author": "Treas",
+    "dependencies": ["openpyxl>=3.1"]
+}
