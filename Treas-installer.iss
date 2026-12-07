@@ -3,7 +3,7 @@
 
 #define MyAppName "Treas"
 #define MyAppDisplayName "Treas - 淼淼百宝箱"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Treas"
 #define MyAppURL "https://github.com/fangbc5/Treas"
 #define MyAppExeName "Treas.exe"
