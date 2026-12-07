@@ -4,7 +4,7 @@ import os
 import shutil
 import zipfile
 from src.core.plugin_manager import PluginManager
-from src.core.paths import get_export_dir, get_plugins_dir
+from src.core.paths import get_export_dir, get_plugins_dir, is_valid_plugin_id
 
 
 class ShareManager:
@@ -48,28 +48,20 @@ class ShareManager:
 
         return zip_path
 
+    # 导入校验上限(防 zip 炸弹;测试可覆写)
+    MAX_ZIP_ENTRIES = 2000
+    MAX_ZIP_TOTAL_SIZE = 200 * 1024 * 1024   # 200MB 未压缩总量
+
     def import_plugin(self, zip_path: str) -> str:
-        """从 zip 文件导入插件，返回 plugin_id"""
+        """从 zip 文件导入插件(解压与清单全面校验后落盘),返回 plugin_id"""
         if not os.path.exists(zip_path):
             raise ValueError(f"文件不存在: {zip_path}")
 
-        # 先解压到临时目录读取 plugin.json
         import tempfile
         with tempfile.TemporaryDirectory() as tmp_dir:
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(tmp_dir)
-
-            manifest_path = os.path.join(tmp_dir, "plugin.json")
-            if not os.path.exists(manifest_path):
-                raise ValueError("无效的插件包: 缺少 plugin.json")
-
-            import json
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-
-            plugin_id = meta.get("id")
-            if not plugin_id:
-                raise ValueError("无效的插件包: plugin.json 缺少 id")
+            self._safe_extract(zip_path, tmp_dir)
+            meta = self._validate_manifest(tmp_dir)
+            plugin_id = meta["id"]
 
             # 复制到 plugins 目录
             dest_dir = os.path.join(self.plugins_dir, plugin_id)
@@ -85,6 +77,81 @@ class ShareManager:
         # 重新发现插件
         self.pm.discover_plugins()
         return plugin_id
+
+    # ── 导入校验(阶段 1.1)─────────────────────────────────
+
+    def _safe_extract(self, zip_path: str, dest_dir: str):
+        """带校验的安全解压:条目数/解压总量/成员路径三重检查"""
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            infos = zf.infolist()
+
+            if len(infos) > self.MAX_ZIP_ENTRIES:
+                raise ValueError(
+                    f"无效的插件包: 条目数 {len(infos)} 超过上限 {self.MAX_ZIP_ENTRIES}")
+
+            total = sum(i.file_size for i in infos if not i.is_dir())
+            if total > self.MAX_ZIP_TOTAL_SIZE:
+                raise ValueError(
+                    f"无效的插件包: 解压总量 {total / 1024 / 1024:.0f}MB "
+                    f"超过上限 {self.MAX_ZIP_TOTAL_SIZE // 1024 // 1024}MB")
+
+            # 成员路径:归一化后必须落在目标目录内(防 zip-slip 穿越写入)
+            dest_root = os.path.realpath(dest_dir)
+            for info in infos:
+                name = info.filename
+                if name.startswith(("/", "\\")) or ":" in name.split("/")[0]:
+                    raise ValueError(f"无效的插件包: 成员路径为绝对路径: {name!r}")
+                target = os.path.realpath(os.path.join(dest_root, name))
+                if not (target == dest_root or target.startswith(dest_root + os.sep)):
+                    raise ValueError(f"无效的插件包: 成员路径越界: {name!r}")
+
+            zf.extractall(dest_dir)
+
+    def _validate_manifest(self, plugin_dir: str) -> dict:
+        """解压后校验 plugin.json:ID 白名单/内置冲突/入口文件/schema"""
+        import json
+        manifest_path = os.path.join(plugin_dir, "plugin.json")
+        if not os.path.isfile(manifest_path):
+            raise ValueError("无效的插件包: 缺少 plugin.json")
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except (ValueError, OSError) as e:
+            raise ValueError(f"无效的插件包: plugin.json 解析失败: {e}")
+        if not isinstance(meta, dict):
+            raise ValueError("无效的插件包: plugin.json 不是 JSON 对象")
+
+        plugin_id = meta.get("id")
+        if not plugin_id:
+            raise ValueError("无效的插件包: plugin.json 缺少 id")
+        # ID 白名单:此 ID 将拼入 plugins_dir 路径并被 rmtree,必须先校验
+        if not is_valid_plugin_id(plugin_id):
+            raise ValueError(
+                f"无效的插件包: 插件 ID {plugin_id!r} 不合法"
+                "(仅允许小写字母/数字/下划线,长度 1~64)")
+        if self.pm.is_builtin(plugin_id):
+            raise ValueError(f"无效的插件包: ID '{plugin_id}' 与内置插件冲突")
+
+        entry = meta.get("entry", "widget.py")
+        if not isinstance(entry, str) or not entry:
+            raise ValueError("无效的插件包: entry 必须是非空字符串")
+        entry_path = os.path.realpath(os.path.join(plugin_dir, entry))
+        if not (entry_path == os.path.realpath(plugin_dir)
+                or entry_path.startswith(os.path.realpath(plugin_dir) + os.sep)):
+            raise ValueError(f"无效的插件包: entry 路径越界: {entry!r}")
+        if not os.path.isfile(entry_path):
+            raise ValueError(f"无效的插件包: 入口文件不存在: {entry}")
+
+        entry_class = meta.get("entry_class", "PluginWidget")
+        if not isinstance(entry_class, str) or not entry_class:
+            raise ValueError("无效的插件包: entry_class 必须是非空字符串")
+
+        for field in ("name", "version", "description"):
+            v = meta.get(field)
+            if v is not None and not isinstance(v, str):
+                raise ValueError(f"无效的插件包: {field} 必须是字符串")
+
+        return meta
 
     def list_exported(self) -> list:
         """列出已导出的插件包"""

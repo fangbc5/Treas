@@ -10,6 +10,7 @@ from typing import Dict, Optional
 from src.core.plugin_base import PluginBase
 from src.core.database import Database
 from src.core.dependency_manager import DependencyManager
+from src.core.paths import is_valid_plugin_id
 
 
 # 首次发布时内置的插件 ID 列表（随应用分发）
@@ -65,6 +66,24 @@ class PluginManager:
         if os.path.isdir(custom_dir):
             self._scan_plugin_dir(custom_dir)
 
+        # 与数据库对账:清理无对应插件目录的幽灵记录
+        # (手工删目录/导入失败会留下残骸,污染冲突检测与分类显示)
+        self._reconcile_db()
+
+    def _reconcile_db(self):
+        """清理 DB 中已无对应插件的注册/依赖/隐藏记录"""
+        try:
+            for table in ("plugin_registry", "plugin_dependencies", "hidden_tools"):
+                rows = self.db.query(f"SELECT DISTINCT plugin_id FROM {table}")
+                stale = [r["plugin_id"] for r in rows
+                         if r["plugin_id"] not in self._plugins]
+                for pid in stale:
+                    self.db.execute(
+                        f"DELETE FROM {table} WHERE plugin_id = ?", (pid,))
+                    print(f"[PluginManager] 已清理幽灵记录: {table}/{pid}")
+        except Exception as e:
+            print(f"[PluginManager] DB 对账失败: {e}")
+
     def _scan_plugin_dir(self, plugins_dir: str):
         """扫描指定目录下的插件"""
         for item in os.listdir(plugins_dir):
@@ -80,6 +99,10 @@ class PluginManager:
 
                 plugin_id = meta.get("id")
                 if not plugin_id:
+                    continue
+                # ID 白名单:plugin_id 会拼入插件目录/DB 路径,防路径穿越
+                if not is_valid_plugin_id(plugin_id):
+                    print(f"[PluginManager] 插件 ID 不合法(仅允许小写字母/数字/下划线,≤64位),已跳过: {plugin_id!r}")
                     continue
 
                 # 如果已注册（内置插件优先），跳过重复

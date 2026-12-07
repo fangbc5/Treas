@@ -7,6 +7,16 @@ from datetime import datetime
 from src.core.paths import get_db_path
 
 
+class ExecuteResult:
+    """写操作结果(值在连接关闭前捕获,可安全访问)"""
+
+    __slots__ = ("lastrowid", "rowcount")
+
+    def __init__(self, lastrowid, rowcount):
+        self.lastrowid = lastrowid
+        self.rowcount = rowcount
+
+
 class Database:
     """数据库单例管理器"""
 
@@ -100,7 +110,12 @@ class Database:
             conn.close()
 
     def execute(self, sql, params=None):
-        """执行写操作"""
+        """执行写操作
+
+        返回 ExecuteResult(lastrowid, rowcount) —— 值在连接关闭前捕获。
+        (此前返回已关闭连接的 cursor,访问 lastrowid 靠实现巧合,
+        fetchall()/rowcount 会直接报 ProgrammingError)
+        """
         conn = self.get_connection()
         try:
             cursor = conn.cursor()
@@ -109,7 +124,7 @@ class Database:
             else:
                 cursor.execute(sql)
             conn.commit()
-            return cursor
+            return ExecuteResult(cursor.lastrowid, cursor.rowcount)
         except Exception:
             conn.rollback()
             raise

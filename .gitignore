@@ -45,3 +45,8 @@ Desktop.ini
 .fuse_hidden*
 .directory
 .Trash-*
+# 运行日志与应用缓存
+logs/
+*.log
+.pytest_cache/
+.coverage

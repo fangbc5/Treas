@@ -1,5 +1,6 @@
 """依赖管理器 - 插件第三方依赖的检查、安装、版本冲突检测"""
 
+import re
 import sys
 import subprocess
 import importlib
@@ -9,6 +10,63 @@ from packaging.version import Version, InvalidVersion
 
 from src.core.database import Database
 from src.core.paths import get_plugins_site_packages_dir
+
+# 宿主关键依赖:插件不得声明/安装(装进共享 .site-packages 且该目录在
+# sys.path 首位,会覆盖宿主自身版本导致应用崩溃)
+PROTECTED_PACKAGES = {
+    "pyqt5", "pyqt5-qt5", "pyqt5-sip", "pyqt-fluent-widgets",
+    "packaging", "darkdetect", "pillow", "numpy", "scipy", "pyobjc",
+    "pycocoa", "python-dotenv",
+}
+
+# 包名 ≠ 模块名 的常见包(_is_package_installed 的 import 探测需要映射)
+_PACKAGE_MODULE_MAP = {
+    "beautifulsoup4": "bs4",
+    "python-dateutil": "dateutil",
+    "pillow": "PIL",
+    "pyyaml": "yaml",
+    "scikit-learn": "sklearn",
+    "opencv-python": "cv2",
+    "python-jose": "jose",
+    "protobuf": "google.protobuf",
+}
+
+# 依赖声明串白名单:包名[extras] + 版本约束。
+# 拒绝以 "-" 开头(会被 pip 当作选项,构成参数注入)及分号/空格拼接等
+_DEP_STR_RE = re.compile(
+    r'^[A-Za-z0-9][A-Za-z0-9._-]*'                       # 包名
+    r'(\[[A-Za-z0-9,._-]+\])?'                            # 可选 extras
+    r'(\s*(===|==|~=|>=|<=|!=|>|<)\s*[A-Za-z0-9.*!+,-]+'  # 版本约束
+    r'(\s*,\s*(===|==|~=|>=|<=|!=|>|<)\s*[A-Za-z0-9.*!+,-]+)*)?$'
+)
+
+
+def validate_dependency_string(dep_str: str) -> Tuple[bool, str]:
+    """校验单条依赖声明(格式 + 宿主保护)。
+
+    Returns:
+        (合法, 原因) — 非法时 reason 为人类可读说明
+    """
+    if not isinstance(dep_str, str) or not dep_str.strip():
+        return False, f"依赖声明为空: {dep_str!r}"
+    dep = dep_str.strip()
+    if not _DEP_STR_RE.match(dep):
+        return False, f"依赖声明格式非法: {dep!r}"
+    name = _parse_dep_name(dep)
+    if name in PROTECTED_PACKAGES:
+        return False, (f"依赖 '{dep}' 属于宿主关键包,禁止插件安装"
+                       "(会覆盖应用本体依赖导致崩溃)")
+    return True, ""
+
+
+def _parse_dep_name(dep: str) -> str:
+    """从依赖串提取规范化包名(去 extras/版本约束,统一小写连字符)"""
+    name = dep.split("[")[0]
+    for op in ("===", "==", "~=", ">=", "<=", "!=", ">", "<"):
+        if op in name:
+            name = name.split(op)[0]
+            break
+    return name.strip().lower().replace("_", "-").replace(".", "-")
 
 
 class DependencyManager:
@@ -53,6 +111,11 @@ class DependencyManager:
         )
 
         for dep_str in dependencies:
+            # 校验(格式 + 宿主保护):非法条目跳过并记录,不落库
+            ok, reason = validate_dependency_string(dep_str)
+            if not ok:
+                print(f"[DependencyManager] 跳过 {plugin_id} 的非法依赖: {reason}")
+                continue
             package_name, version_spec = self._parse_dependency(dep_str)
             self.db.execute(
                 "INSERT OR REPLACE INTO plugin_dependencies (plugin_id, package_name, version_spec) "
@@ -197,6 +260,12 @@ class DependencyManager:
         site_dir = get_plugins_site_packages_dir()
         self.ensure_site_packages_in_path()
 
+        # 安装前统一校验(格式 + 宿主保护):整体拒绝,不部分安装
+        for dep in packages:
+            ok, reason = validate_dependency_string(dep)
+            if not ok:
+                return False, reason
+
         try:
             if getattr(sys, 'frozen', False):
                 # 打包模式：pip 作为内部模块直接调用（不依赖外部 Python）
@@ -214,6 +283,7 @@ class DependencyManager:
         cmd = [
             sys.executable, "-m", "pip", "install",
             "--target", site_dir,
+            "--upgrade",          # 目标目录已有不符版本时强制更正(修"假成功")
             "--quiet",
             "--disable-pip-version-check",
         ] + packages
@@ -229,7 +299,7 @@ class DependencyManager:
             return False, f"pip install 失败:\n{result.stderr}"
 
         # 安装成功后更新数据库缓存
-        self._refresh_installed_packages()
+        self.refresh_installed_packages()
 
         return True, "依赖安装成功"
 
@@ -287,6 +357,7 @@ class DependencyManager:
         cmd = [
             python_path, "-m", "pip", "install",
             "--target", site_dir,
+            "--upgrade",          # 目标目录已有不符版本时强制更正(修"假成功")
             "--quiet",
             "--disable-pip-version-check",
             "--no-warn-script-location",
@@ -308,7 +379,7 @@ class DependencyManager:
                 return False, f"pip install 失败:\n{result.stderr}"
 
             # 安装成功后更新数据库缓存
-            self._refresh_installed_packages()
+            self.refresh_installed_packages()
 
             return True, "依赖安装成功"
 
@@ -342,15 +413,22 @@ class DependencyManager:
             return True
 
         # 2. DB 无记录，尝试 import 检查（可能是内置库或之前手动安装的）
+        #    注意包名 ≠ 模块名(beautifulsoup4→bs4 等),需先映射
+        module = _PACKAGE_MODULE_MAP.get(normalized, package_name)
         try:
-            importlib.import_module(package_name)
+            importlib.import_module(module)
             return True
         except ImportError:
             # 也检查 .site-packages 目录
             return False
 
-    def _refresh_installed_packages(self):
-        """刷新已安装包的数据库缓存（扫描 .site-packages/ 目录）"""
+    def refresh_installed_packages(self):
+        """刷新已安装包的数据库缓存（扫描 .site-packages/ 的 dist-info）
+
+        公开方法:应用启动与手动拷贝依赖后都应调用,
+        否则缓存为空时依赖判定退化为 import 探测(而 .site-packages
+        在插件加载前不在 sys.path 中,会误报缺失)。
+        """
         import os
 
         site_dir = get_plugins_site_packages_dir()

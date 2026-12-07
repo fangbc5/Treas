@@ -18,7 +18,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={autopf}\{#MyAppName}
+DefaultDirName={userappf}\{#MyAppName}
 DefaultGroupName={#MyAppDisplayName}
 UninstallDisplayName={#MyAppDisplayName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
@@ -31,9 +31,10 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 
-; 权限
-PrivilegesRequired=admin
-PrivilegesRequiredOverridesAllowed=dialog
+; 权限:用户级安装(免管理员),安装目录可写 —— 应用的插件目录与
+; plugins/.site-packages 依赖安装目录都在应用根下,装进 Program Files
+; 会导致普通用户运行时无法安装插件依赖
+PrivilegesRequired=lowest
 
 ; 安装界面
 ArchitecturesAllowed=x64compatible

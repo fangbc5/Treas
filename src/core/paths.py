@@ -8,7 +8,20 @@
 """
 
 import os
+import re
 import sys
+
+# 插件 ID 白名单:小写字母/数字/下划线,1~64 位。
+# plugin_id 会被拼进文件系统路径(插件目录、DB 文件名、数据目录),
+# 必须先过此校验,杜绝 "../" 类路径穿越与任意目录删除。
+_PLUGIN_ID_RE = re.compile(r"^[a-z0-9_]{1,64}$")
+
+
+def is_valid_plugin_id(plugin_id) -> bool:
+    """校验插件 ID 是否合法(可安全拼入路径)"""
+    if not isinstance(plugin_id, str):
+        return False
+    return bool(_PLUGIN_ID_RE.match(plugin_id))
 
 
 def _is_frozen() -> bool:
@@ -35,8 +48,16 @@ def get_app_root() -> str:
         return os.path.join(os.path.expanduser('~'), 'Library',
                            'Application Support', 'Treas')
     elif _is_frozen():
-        # Windows/Linux：可执行文件所在目录
-        return os.path.dirname(sys.executable)
+        exe_dir = os.path.dirname(sys.executable)
+        if os.access(exe_dir, os.W_OK):
+            return exe_dir
+        # 不可写(如被旧安装器装进 Program Files):
+        # 回退 Windows 用户应用数据目录,保证插件目录与 .site-packages
+        # 依赖安装目录始终可写
+        appdata = os.environ.get('APPDATA')
+        if appdata:
+            return os.path.join(appdata, 'Treas')
+        return exe_dir
     # 开发时：src/core/paths.py → 向上3层到项目根目录
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -99,15 +120,36 @@ def get_plugin_db_path(plugin_id: str, shared_group: str = None) -> str:
     """获取插件数据库文件路径
 
     Args:
-        plugin_id: 插件 ID
+        plugin_id: 插件 ID(必须是合法 ID,见 is_valid_plugin_id)
         shared_group: 共享组名，为 None 时使用独立数据库
     Returns:
         数据库文件路径
+    Raises:
+        ValueError: plugin_id 不合法(防御路径穿越)
     """
-    data_dir = get_plugin_data_dir()
     if shared_group:
+        if not is_valid_plugin_id(shared_group):
+            raise ValueError(f"非法的共享组名: {shared_group!r}")
+        data_dir = get_plugin_data_dir()
         return os.path.join(data_dir, f"group_{shared_group}.db")
-    return os.path.join(data_dir, f"{plugin_id}.db")
+    if not is_valid_plugin_id(plugin_id):
+        raise ValueError(f"非法的插件 ID: {plugin_id!r}")
+    return os.path.join(get_plugin_data_dir(), f"{plugin_id}.db")
+
+
+def get_log_dir() -> str:
+    """获取日志目录(优先应用数据目录,不可写时回退系统临时目录)"""
+    import tempfile
+    try:
+        path = os.path.join(get_app_root(), "logs")
+        os.makedirs(path, exist_ok=True)
+        if os.access(path, os.W_OK):
+            return path
+    except OSError:
+        pass
+    path = os.path.join(tempfile.gettempdir(), "Treas")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def get_db_path() -> str:
